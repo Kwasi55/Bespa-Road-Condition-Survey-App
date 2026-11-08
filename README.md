@@ -1,9 +1,9 @@
 # Bespa Road Condition Survey App — field capture (Phase 1)
 
 Offline-first web app created by Dr. Kwasi Osafo Ampadu for feeder road condition surveys. It
-captures what the crew sees and exports a workbook the Master Estimator prices on the desktop.
-**It produces no bill and holds no rates** — pricing, taking-off and the BOQ stay on the
-desktop.
+captures what the crew sees and exports a workbook for the Road BOQ Estimator to price.
+**It produces no bill and holds no rates** — pricing, taking-off and the BOQ stay with the
+estimator and an engineer.
 
 ## Files
 | File | What it is |
@@ -30,12 +30,28 @@ home-screen install and GPS, but capture and export still run.
 ## Using it
 - **Setup** — road identity, Form E treatment rules, Form F constants. A red `!` marks a
   template figure not yet confirmed for this road.
-- **Survey** — stamp the **From** chainage where the section starts, record what is true along
-  it, walk to where the road or its features change, stamp **To**, then *Save section*. Stamp
-  writes the GPS chainage into the box; both limits can also be typed. The next section starts
-  where this one ended, carrying the settings forward, so gaps cannot creep in unnoticed.
-  Tap the big chainage at the top of the screen to correct it whenever you pass a known point.
+- **Survey** — tap **Start survey**, then for each item tap **Start here** (or pick a value)
+  where it begins and **End here** where it stops. The app stamps the chainage and remembers
+  the run, so you only ever touch what actually changed. A concrete U-drain or trapezoidal
+  drain suppresses the V-ditch on its side for its length, and the ditch resumes by itself
+  afterwards. Tap the big chainage at the top of the screen and key in the true value
+  whenever you pass a known point — a junction, a culvert, a kilometre post.
 - **Points** — culverts, bridges, gullies, turnouts and pitching at the current chainage, with a photo.
+  A proposed culvert is chosen as **family → number of cells → size**, and only the sizes
+  the estimator prices are offered:
+
+  | Family | Cells | Sizes |
+  |---|---|---|
+  | Pipe (PC) | 1–3 | 600, 900, 1200, 1500, 1800 mm |
+  | Box (BC) | 1–3 | 2×2, 3×2, 3×3, 4×3, 4×4 m (span × rise) |
+  | Box (BC) | 4 | 2×2, 3×3, 4×4 m |
+  | Box (BC) | 2 | also 3×2.4 m |
+  | U-culvert (UC) | 1–3 | 700×900, 900×1200, 1250×1800, 1800×1800 mm |
+
+  A box also needs the water table, because it decides whether the box must be held down
+  against flotation. A culvert recorded in any other size (on an older version of the app)
+  is flagged on the checks page and refused by the estimator — delete it and record it again
+  from the list.
 - **To be redesigned** — the first switch on Form A. Turn it on where a stretch is going to the
   Road Design app and off where that stretch ends. It closes any earthworks run at that
   chainage and locks raise, cut-to-widen and fill-to-widen for as long as it is on, because the
@@ -59,6 +75,11 @@ home-screen install and GPS, but capture and export still run.
   `.kml` for Google Earth or QGIS: the line itself, a marker every 500 m so a chainage can
   be found on the map, and a pin for every culvert, bridge and gully that had a fix when it
   was recorded.
+- **Long roads** — each form in the estimator holds 200 rows, and its line diagram covers
+  20 km. The checks warn when any form reaches 180 rows or the road passes 20 km, and the
+  workbook is not exported above 200 rows. Survey a long road in sections: end the survey
+  at a chainage and start a new one for the rest. (The raw data can still be saved as a
+  backup.)
 
 Chainages are **metres**. 8 km is 8000.
 
@@ -73,7 +94,14 @@ Ghana sits in the Gulf of Guinea geoid low, so these readings are low by a syste
 that averaging cannot remove. It is captured because data not captured cannot be recovered
 later. Elevations for design come from the DTM.
 
-## Loading a survey into the Master Estimator
+## Pricing a survey
+**Upload the exported workbook (or the `.json`) to your Road BOQ Estimator web app** — the
+address your organisation gave you. It is priced there and checked by two engines. A survey
+the estimator cannot price correctly — a culvert size it has no rates for, more than 200 rows
+on a form, or a U-drain recorded as a width — is refused with a sentence saying what to fix,
+never priced short.
+
+### On the desktop instead
 Open the exported workbook and `AOK_Master_Estimator_2026_V2.xlsx` side by side. For each of
 `A_Corridor`, `B_Drainage`, `C_Pavement` and `D_Points`, copy the data block from row 5 down
 and paste it into the same sheet of the estimator at row 5. Do the same for `E_Rules`
@@ -83,7 +111,14 @@ the length is measured for you. Then read `90_Checks`.
 The exported file also works unchanged with `field_to_stations.py`.
 
 ## Version
-App 1.7.0, export schema **3**, service worker `bespa-survey-v14`.
+App 1.7.1, export schema **3**, service worker `bespa-survey-v15`.
+
+1.7.1 (8 November 2026) did not change the export's shape, so the schema stays 3. Culvert
+sizes now come from the priced list, long roads are warned about and refused, the hand-over
+text puts uploading first, and the count of flagged constants on the export page is counted
+rather than typed. The estimator moved to 1.7.1 in the same release — the two are compared
+for equality — and from then it refuses an unpriced culvert size or a form longer than 200
+rows. Before that, a workbook longer than 200 rows was read only to its 200th row.
 
 Two changes went into 1.7.0 and they are declared differently, on purpose.
 
@@ -102,12 +137,9 @@ estimator, reproduces the station schedule cell for cell, and both engines — t
 recalculated by LibreOffice and the Python port — price it to the same figure. The
 differential proves every ported layer, not just the total.
 
-**The acceptance figure is being re-established.** GH¢18,017,884.18 belonged to a master many
-revisions old; it was still written here, and in `tests/test_service.py`, long after the master
-it described had been replaced. The sample survey's drains are re-entered as `U-3` in 1.7.0 per
-Dr Ampadu's ruling of 28 October, and the new figure will be taken from one clean run of
-`tests/differential.py` rather than written down from memory. A figure in this file is only
-worth what the thing that checks it says.
+The acceptance road prices to **GH¢17,130,656.69**, with both engines agreeing, since the box
+culvert bar table was corrected on 2 November 2026. A figure written here goes stale the day
+the master changes; the estimator's own tests are what check it.
 
 ## Storage
 Everything lives in the phone's own storage until exported. Clearing the browser's site data
