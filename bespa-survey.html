@@ -291,8 +291,8 @@ button.act.end{background:var(--paper);border-color:var(--live);color:var(--live
           <label>Type<select id="pType"></select></label>
           <div id="culvFields" class="grid2" hidden>
             <label>Family<select id="pFamily"></select></label>
-            <label>Cells<select id="pCells"></select></label>
-            <label>Size<input type="text" id="pSize" placeholder="900 or 3x3"></label>
+            <label>No. of cells<select id="pCells"></select></label>
+            <label>Size<select id="pSize"></select></label>
             <label>Length (m)<input type="number" id="pLen" step="0.5" min="0" value="10"></label>
             <label style="grid-column:1/-1">Orientation<select id="pOrient"></select></label>
             <label>Water table<select id="pWT"></select></label>
@@ -361,11 +361,14 @@ button.act.end{background:var(--paper);border-color:var(--live);color:var(--live
           <button class="act" type="button" id="dlXlsx">Export survey workbook (.xlsx)</button>
           <button class="act ghost" type="button" id="dlJson">Export raw data + photos (.json)</button>
           <button class="act ghost" type="button" id="dlKml">Export centreline for a map (.kml)</button>
-          <p class="note">The workbook carries Forms A to F laid out exactly as they sit in the Master
-            Estimator. On the desktop, open both files and paste each block into the sheet of the same
-            name, starting at A5 — one sheet at a time, never whole rows. Then press Ctrl+Alt+F9 and
-            read 90_Checks: all 27 tests must say OK. Nothing here produces a bill: pricing,
-            taking-off and the BOQ stay on the desktop under an engineer's eye.</p>
+          <p class="note"><strong>Upload the workbook (or the .json) to your Road BOQ Estimator web
+            app</strong> — the address your organisation gave you. It is priced there and checked by
+            two engines.</p>
+          <p class="note">Working on the desktop workbook instead? It carries Forms A to F laid out
+            exactly as they sit in the Master Estimator: open both files and paste each block into
+            the sheet of the same name, starting at A5 — one sheet at a time, never whole rows. Then
+            press Ctrl+Alt+F9 and read 90_Checks: all 27 tests must say OK. Nothing here produces a
+            bill: pricing, taking-off and the BOQ stay with an engineer.</p>
         </div>
       </div>
     </section>
@@ -396,6 +399,23 @@ const SURF=[["GRAV","Gravel"],["BIT","Bituminous"]];
 const BAND=[["","—"],["L","Light"],["M","Medium"],["S","Severe"]];
 const CONDCOL={G:"var(--g)",F:"var(--f)",P:"var(--p)",VP:"var(--vp)",NR:"var(--nr)"};
 const PTYPES=["PR_CULVERT","EX_CULVERT","JN_CULVERT","EX_BRIDGE","PR_BRIDGE","GULLY","TURNOUT_L","TURNOUT_R","PITCHING"];
+/* CB-067 (1.7.1): the culvert sizes the estimator prices, by family and number of
+   cells - one entry per engine key, 46 in all. The server holds the same table
+   (bespa_survey.CULVERT_SIZES) and refuses any other size, because a size with no
+   engine is measured by nothing and the bill comes up short. 3x2.4 is not a
+   standard box; it is priced as two cells only because the estimator has it. */
+const CULV_PIPE=["600","900","1200","1500","1800"], CULV_BOX=["2x2","3x2","3x3","4x3","4x4"],
+      CULV_U=["700x900","900x1200","1250x1800","1800x1800"];
+const CULV_SIZES={PC:{1:CULV_PIPE,2:CULV_PIPE,3:CULV_PIPE},
+  BC:{1:CULV_BOX,2:CULV_BOX.concat(["3x2.4"]),3:CULV_BOX,4:["2x2","3x3","4x4"]},
+  UC:{1:CULV_U,2:CULV_U,3:CULV_U}};
+const culvPriced=(f,n,s)=>{const l=(CULV_SIZES[f]||{})[+n]||[],
+  t=String(s==null?"":s).trim().toUpperCase().replace(/\s/g,"");
+  return l.some(x=>x.toUpperCase()===t);};
+const sizeLabel=(f,s)=>f==="PC"?s+" mm":s.replace("x"," \u00d7 ")+(f==="BC"?" m (span \u00d7 rise)":" mm");
+/* CB-067: every form sheet in the estimator holds 200 rows, and its line diagram
+   covers 20 km. A longer survey is refused at upload, so the crew is told here. */
+const ROW_CAP=200, ROW_WARN=180, LEN_WARN_M=20000;
 const QTY_TYPES={GULLY:"m³",TURNOUT_L:"m",TURNOUT_R:"m",PITCHING:"m²"};
 const RULES0=[
  ["GRAV","G","Good — shape and camber sound, light maintenance only","BLADE",null,null,null,null,null,null],
@@ -445,7 +465,7 @@ const PARAMS=[
    Two copies drift. Every export carries this version so a loader can refuse
    a file it was not built to read, instead of quietly mis-reading it.
    SCHEMA changes only when the shape of the export changes. */
-const APP_VERSION="1.7.0";
+const APP_VERSION="1.7.1";
 const EXPORT_SCHEMA=3;
 const KEY="bespa-survey-v3";
 let DB=null;
@@ -727,6 +747,7 @@ function buildWorkbook(){
     ["BESPA_APP_VERSION",APP_VERSION],
     [],
     ["HOW TO LOAD THIS"],
+    ["0","Upload this file to your Road BOQ Estimator web app (the address your organisation gave you). Steps 1 to 9 are only for loading it into the desktop workbook by hand."],
     ["1","Open this file and the Master Estimator side by side."],
     ["2","Take one sheet at a time and paste it into the sheet of THE SAME NAME. Each block starts at A5."],
     ["3","A_Corridor -> A_Corridor A5.  B_Drainage -> B_Drainage A5.  C_Pavement -> C_Pavement A5.  D_Points -> D_Points A5."],
@@ -809,6 +830,11 @@ function cellFor(k,ch){
     return a.map(x=>(x===""||x===null||isNaN(x))?"":Number(x)); }
   return [v];
 }
+function formRows(){                   // CB-067: rows each form sheet will need
+  return {A_Corridor:rowsFor("A").length, B_Drainage:rowsFor("B").length,
+          C_Pavement:rowsFor("C").length, D_Points:S.points.length};
+}
+
 function rowsFor(form){
   const keys=EXPORT_ITEMS[form], pts=changePoints(keys), out=[];
   for(let i=0;i<pts.length-1;i++){
@@ -993,6 +1019,16 @@ function checkList(){
   else add("ok","Road identified: "+S.name+(S.code?" ("+S.code+")":""));
   if(end<=0){ add("stop","Nothing recorded yet."); return out; }
   add("ok","Road length "+(end/1000).toFixed(3)+" km, measured from the furthest chainage.");
+  const fr=Object.entries(formRows()), big=fr.filter(([,n])=>n>ROW_CAP),
+        near=fr.filter(([,n])=>n>=ROW_WARN&&n<=ROW_CAP);
+  if(big.length) add("stop", big.map(([k,n])=>k+" needs "+n+" rows").join("; ")+
+    ", and each form holds "+ROW_CAP+". End this survey and start a new one for the rest of"+
+    " the road: the workbook cannot be exported and the estimator would refuse it.");
+  else if(near.length) add("warn", near.map(([k,n])=>k+" has "+n+" of "+ROW_CAP+" rows").join("; ")+
+    " — nearly full. Plan to end this survey soon and start a new one for the next section.");
+  if(end>LEN_WARN_M) add("warn","The road is "+(end/1000).toFixed(1)+" km. The estimator's line"+
+    " diagram covers 20 km and its check reads REVIEW beyond that: survey long roads in sections"+
+    " of 20 km or less.");
 
   const cc=covered("cond"), vc=covered("veg");
   add(cc>=end-0.5?"ok":"warn", cc>=end-0.5
@@ -1030,6 +1066,11 @@ function checkList(){
   const badCulv=S.points.filter(p=>p.type==="PR_CULVERT"&&(!p.family||!p.size||!p.len)).length;
   add(badCulv?"stop":"ok", badCulv? badCulv+" proposed culvert(s) missing family, size or length — they will never be priced."
     : S.points.filter(p=>p.type==="PR_CULVERT").length+" proposed culverts, each with family, size and length.");
+  const unpriced=S.points.filter(p=>p.type==="PR_CULVERT"&&p.family&&p.size&&
+    !culvPriced(p.family,p.cells,p.size));
+  if(unpriced.length) add("stop", unpriced.length+" proposed culvert(s) in a size the estimator does"+
+    " not price ("+unpriced.map(p=>p.cells+"/"+p.size+" "+p.family+" at "+fmt(p.ch)).join(", ")+
+    ") — the upload will be refused. Delete each one and record it again from the size list.");
   const badQty=S.points.filter(p=>QTY_TYPES[p.type]&&(p.qty===""||p.qty==null)).length;
   add(badQty?"stop":"ok", badQty? badQty+" gully, turnout or pitching item(s) with no quantity."
     : "Every measured point item carries a quantity.");
@@ -1040,8 +1081,9 @@ function checkList(){
   add(Math.abs(b+cu-1)<1e-6?"ok":"stop", Math.abs(b+cu-1)<1e-6
     ? "Binder and cutter oil come to 1.00." : "Binder ("+b+") + cutter oil ("+cu+") = "+(b+cu)+", not 1.00.");
   const unconf=PARAMS.filter(p=>p[1]==="!"&&S.params[p[6]]===p[3]).length;
-  add(unconf?"warn":"ok", unconf? unconf+" of 17 flagged constants are still at the template figure — confirm them with the design engineer."
-    : "All 17 flagged constants have been set for this road.");
+  const nflag=PARAMS.filter(p=>p[1]==="!").length;      // CB-067: counted, not typed (it said 17 of 23)
+  add(unconf?"warn":"ok", unconf? unconf+" of "+nflag+" flagged constants are still at the template figure — confirm them with the design engineer."
+    : "All "+nflag+" flagged constants have been set for this road.");
   return out;
 }
 function renderChecks(){
@@ -1484,7 +1526,14 @@ document.addEventListener("visibilitychange",()=>{
 
 opt($("pType"),PTYPES.map(t=>[t,t.replace(/_/g," ")]),"PR_CULVERT");
 opt($("pFamily"),[["PC","PC  pipe"],["BC","BC  box"],["UC","UC  U-culvert"]],"PC");
-opt($("pCells"),[["1","1"],["2","2"],["3","3"],["4","4"]],"1");
+/* CB-067: cells follow the family, sizes follow the cells - only what is priced. */
+function fillCulvCells(){
+  const by=CULV_SIZES[$("pFamily").value]||{}, ns=Object.keys(by), keep=$("pCells").value;
+  opt($("pCells"),ns.map(n=>[n,n]),ns.includes(keep)?keep:ns[0]); fillCulvSizes(); }
+function fillCulvSizes(){
+  const f=$("pFamily").value, l=(CULV_SIZES[f]||{})[$("pCells").value]||[], keep=$("pSize").value;
+  opt($("pSize"),l.map(x=>[x,sizeLabel(f,x)]),l.includes(keep)?keep:l[0]); }
+$("pFamily").onchange=fillCulvCells; $("pCells").onchange=fillCulvSizes; fillCulvCells();
 opt($("pOrient"),[["Right Angle","Right Angle"],["Skew","Skew"]],"Right Angle");
 /* Buoyancy needs the water table; scour needs the flood section. Both are
    readings the crew can take standing at the crossing, and neither can be
@@ -1516,6 +1565,7 @@ $("addPt").onclick=()=>{
     p.size=$("pSize").value.trim();p.len=num($("pLen").value);p.orient=$("pOrient").value;
     p.wt=$("pWT").value; p.chanW=num($("pChanW").value); p.floodY=num($("pFloodY").value);
     if(!p.size){alert("A proposed culvert needs a size — the diameter in mm for a pipe, or span x rise for a box or U-culvert.");return;}
+    if(!culvPriced(p.family,p.cells,p.size)){alert("That culvert size is not one the estimator prices. Choose the family, then the number of cells, then a size from the list.");return;}
     if(p.family==="BC" && !p.wt){alert("A proposed box culvert needs the water table — high, seasonal or low. It decides whether the box has to be held down against flotation, and it cannot be judged from the office.");return;}}
   if(QTY_TYPES[t]){p.qty=num($("pQty").value);
     if(p.qty===""){alert("A "+t.replace(/_/g," ").toLowerCase()+" needs a quantity in "+QTY_TYPES[t]+".");return;}}
@@ -1528,7 +1578,7 @@ $("addPt").onclick=()=>{
     p.acc=Math.round(lastFix.acc);
     p.alt=(typeof lastFix.alt==="number")?+lastFix.alt.toFixed(1):null; }
   S.points.push(p); photo=null; $("pPhoto").value=""; $("pPreview").hidden=true;
-  $("pNote").value=""; $("pQty").value=""; $("pSize").value="";
+  $("pNote").value=""; $("pQty").value="";
   $("pChanW").value=""; $("pFloodY").value=""; after();
 };
 
@@ -1629,12 +1679,24 @@ function buildKml(){
   o.push("</Document></kml>");
   return o.join("\n");
 }
-$("dlXlsx").onclick=async()=>{ try{ await saveFile(buildWorkbook(),slug()+"_Condition_Survey.xlsx",
+const tooLong=()=>Object.entries(formRows()).filter(([,n])=>n>ROW_CAP)
+  .map(([k,n])=>k+" needs "+n+" rows").join("; ");
+$("dlXlsx").onclick=async()=>{
+  const over=tooLong();
+  if(over){ alert("This survey is too long for one workbook: "+over+", and each form holds "+
+    ROW_CAP+".\n\nEnd this survey and start a new one for the rest of the road. The raw data"+
+    " (.json) can still be saved as a backup, but the estimator will refuse it."); return; }
+  try{ await saveFile(buildWorkbook(),slug()+"_Condition_Survey.xlsx",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); }
   catch(e){ alert("Export failed: "+e.message); } };
-$("dlJson").onclick=()=>saveFile(te.encode(JSON.stringify(
+$("dlJson").onclick=()=>{
+  const over=tooLong();
+  if(over && !confirm("This survey is too long for the estimator ("+over+"; each form holds "+
+    ROW_CAP+"), so it will refuse this file.\n\nSave it anyway, as a backup of the raw data and photos?"))
+    return;
+  return saveFile(te.encode(JSON.stringify(
   Object.assign({appVersion:APP_VERSION, exportSchema:EXPORT_SCHEMA}, S), null, 1)),
-  slug()+"_survey.json","application/json");
+  slug()+"_survey.json","application/json");};
 $("dlKml").onclick=()=>{
   if(((S.track||[]).length)<2){
     alert("No centreline has been recorded yet.\n\nThe line is logged while the survey is "+
