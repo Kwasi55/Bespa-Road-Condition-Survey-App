@@ -1,4 +1,4 @@
-const C="bespa-survey-v15";
+const C="bespa-survey-v16";
 const ASSETS=["./","./bespa-survey.html","./manifest.webmanifest","./icon.png"];
 self.addEventListener("install",e=>{self.skipWaiting();
   e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS).catch(()=>{})));});
